@@ -11,6 +11,7 @@ The environment for each project is called a sandbox.
 
 * Create a directory to hold your projects. By default ~/sand
 * Create a directory for each project. The directory name is the sandbox name.
+  Projects can also be grouped in location directories (see Locations).
 * Create a sandbox for this project.
 ```
 cd ~/sand
@@ -47,6 +48,35 @@ g sandbox
   * Arguments are passed through exactly, so for pipes or multiple commands
     use: ```g ansible bash -c 'make && ls'```
   * This only works from outside a sandbox.
+
+## Locations
+
+Projects can be grouped by where they belong. A directory under
+SANDBOXES_ROOT that holds an empty '.location' file is a location, not a
+sandbox: 'g' looks inside it for sandboxes instead. Locations can nest.
+
+```
+~/sand/
+  GarrettHall/            (has .location)
+    street_sign/
+  HartmanHut/             (has .location)
+    LivingRoom/           (has .location)
+      eink_display_case/
+  ansible/
+```
+
+* A sandbox is named by its path under SANDBOXES_ROOT, or by any trailing part
+  of that path that matches only it: 'g eink_display_case',
+  'g LivingRoom/eink_display_case' and
+  'g HartmanHut/LivingRoom/eink_display_case' all enter the same sandbox.
+* A sandbox directly under SANDBOXES_ROOT always wins for its own name.
+* If a name matches several sandboxes ('street_sign' in two locations), 'g'
+  lists them and you give more of the path ('g GarrettHall/street_sign').
+* SANDBOX is set to the shortest name that means only that sandbox, so it can
+  hold a '/' when names are shared. tmux sessions and Claude Code session
+  titles use that name.
+* g *tab* offers each sandbox by its own name, or by its whole path when the
+  name is shared.
 
 #### Alternative Usage
 

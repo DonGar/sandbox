@@ -17,8 +17,81 @@ function _joinrel {
 # Default development root directory.  Override in bash setup to move.
 export SANDBOXES_ROOT=${SANDBOXES_ROOT:-~/sand}
 
+#
+# Locations: a directory under SANDBOXES_ROOT that holds an empty '.location'
+# file groups sandboxes by where they belong (GarrettHall/, HartmanHut/,
+# HartmanHut/Kitchen/, ...). Locations can nest. Every other directory is a
+# sandbox. A sandbox is named by its path under SANDBOXES_ROOT, or by any
+# trailing part of that path that matches only it ('street_sign',
+# 'GarrettHall/street_sign').
+#
+
+# Print the path of every sandbox under SANDBOXES_ROOT, one per line,
+# relative to it.
+function sandbox_list {
+  local rel="${1}"
+  local dir
+  local sub
+
+  for dir in "${SANDBOXES_ROOT}/${rel}"*/; do
+    [ -d "${dir}" ] || continue
+    sub="${dir#"${SANDBOXES_ROOT}/"}"
+    sub="${sub%/}"
+    if [ -e "${dir}.location" ]; then
+      sandbox_list "${sub}/"
+    else
+      echo "${sub}"
+    fi
+  done
+}
+
+# Print the sandbox paths a name could mean: the sandbox with exactly that
+# path if there is one, otherwise every sandbox whose path ends in the name.
+function sandbox_matches {
+  local name="${1%/}"
+  local path
+  local matches=()
+
+  [ -n "${name}" ] || return 1
+
+  while IFS= read -r path; do
+    if [ "${path}" = "${name}" ]; then
+      echo "${path}"
+      return 0
+    fi
+    [[ "${path}" == */"${name}" ]] && matches+=("${path}")
+  done < <(sandbox_list)
+
+  [ ${#matches[@]} -gt 0 ] || return 1
+  printf '%s\n' "${matches[@]}"
+}
+
+# Print the path of the one sandbox a name means. Fails if none or several.
+function sandbox_resolve {
+  local matches=()
+
+  mapfile -t matches < <(sandbox_matches "${1}")
+  [ ${#matches[@]} -eq 1 ] || return 1
+  echo "${matches[0]}"
+}
+
 function sandbox_exists {
-  [[ -n "${1}" && -d "${SANDBOXES_ROOT}/${1}" ]]
+  sandbox_resolve "${1}" > /dev/null
+}
+
+# Print the shortest name that means only this sandbox path.
+function sandbox_short_name {
+  local path="${1}"
+  local name="${path##*/}"
+  local rest="${path%/*}"
+
+  while [ "$(sandbox_resolve "${name}")" != "${path}" ]; do
+    [ "${rest}" != "${path}" ] || break
+    name="${rest##*/}/${name}"
+    [ "${rest}" = "${rest%/*}" ] && break
+    rest="${rest%/*}"
+  done
+  echo "${name}"
 }
 
 function g {
@@ -28,12 +101,22 @@ function g {
     return 1
   fi
 
-  if ! sandbox_exists "${1}"; then
-    echo "${SANDBOXES_ROOT}/${1} doesn't exist."
+  local matches=()
+  mapfile -t matches < <(sandbox_matches "${1}")
+
+  if [ ${#matches[@]} -eq 0 ]; then
+    echo "No sandbox named '${1}' in ${SANDBOXES_ROOT}."
     return 1
   fi
 
-  local name="${1}"
+  if [ ${#matches[@]} -gt 1 ]; then
+    echo "'${1}' could be any of these; give more of the path:"
+    printf '  %s\n' "${matches[@]}"
+    return 1
+  fi
+
+  local name
+  name="$(sandbox_short_name "${matches[0]}")"
   shift
 
   if [ $# -eq 0 ]; then
@@ -50,7 +133,6 @@ function g {
 _g()
 {
   local cur="${COMP_WORDS[COMP_CWORD]}"
-  local dir
   local opts=()
 
   # After the sandbox name, complete a command and its arguments.
@@ -65,11 +147,38 @@ _g()
     return 0
   fi
 
-  for dir in "${SANDBOXES_ROOT}"/*/; do
-    [ -d "${dir}" ] && opts+=("$(basename "${dir}")")
+  # Offer each sandbox by its last path part when no other sandbox shares it,
+  # otherwise by its whole path. Also offer whole paths once the word typed
+  # so far has a '/' in it.
+  local path
+  local paths=()
+  local -A count=()
+  COMPREPLY=()
+  mapfile -t paths < <(sandbox_list)
+  for path in "${paths[@]}"; do
+    count["${path##*/}"]=$(( ${count["${path##*/}"]:-0} + 1 ))
+  done
+  for path in "${paths[@]}"; do
+    if [ "${count["${path##*/}"]}" -eq 1 ]; then
+      opts+=("${path##*/}")
+      [[ "${cur}" == */* && "${path}" == */* ]] && opts+=("${path}")
+    else
+      opts+=("${path}")
+      # Typing the start of a shared name lists every sandbox that has it.
+      [[ -n "${cur}" && "${path##*/}" == "${cur}"* && "${cur}" != */* ]] && \
+        COMPREPLY+=("$(printf '%q' "${path}")")
+    fi
   done
 
-  COMPREPLY=( $(compgen -W "${opts[*]}" -- "${cur}") )
+  # Matches on the shared names come first: with them, bash only lists.
+  if [ ${#COMPREPLY[@]} -gt 0 ]; then
+    return 0
+  fi
+
+  COMPREPLY=()
+  for name in "${opts[@]}"; do
+    [[ "${name}" == "${cur}"* ]] && COMPREPLY+=("$(printf '%q' "${name}")")
+  done
   return 0
 }
 
@@ -129,13 +238,16 @@ function claude {
 #
 if [[ -n "${SANDBOX}" && -z "${SANDBOX_DIR}" ]]; then
 
-  if ! sandbox_exists "${SANDBOX}"; then
+  _sandbox_path="$(sandbox_resolve "${SANDBOX}")"
+  if [ -z "${_sandbox_path}" ]; then
     echo "Sandbox '${SANDBOX}' doesn't exist in ${SANDBOXES_ROOT}."
+    _sandbox_path="${SANDBOX}"
   fi
 
   # SANDBOX_DIR is the root dir of the sandbox.
   # SANDBOX_DEFAULT is the default directory to jump to in sandbox.
-  export SANDBOX_DIR="${SANDBOXES_ROOT}/${SANDBOX}"
+  export SANDBOX_DIR="${SANDBOXES_ROOT}/${_sandbox_path}"
+  unset _sandbox_path
   export SANDBOX_DEFAULT="${SANDBOX_DIR}"
 
   export PS1="($SANDBOX)\$"
