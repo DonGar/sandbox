@@ -126,6 +126,9 @@ project.
   * Inside a sandbox, the session is also started with CLAUDE_SESSION_TITLE
     set to the sandbox name, and with '--remote-control *sandbox_name*'
     (unless you pass --remote-control yourself).
+  * A plain 'claude -c' (or '--continue') also sends "Back" as the first
+    message, so the continued session gets a turn right away. With any other
+    arguments, nothing is added.
   * Subcommands ('claude mcp list', ...) and non-interactive runs (--print,
     --help, --version) are passed through unchanged, and 'command claude'
     always gets you plain claude.

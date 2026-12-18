@@ -190,6 +190,9 @@ complete -F _g g
 # a sandbox, name the session after the sandbox and turn on Remote Control
 # under that name.
 #
+# A plain 'claude -c' also says "Back", so the continued session gets a turn
+# right away instead of waiting for input.
+#
 # Subcommands ('claude mcp ...', 'claude update', ...) and non-interactive
 # runs (--print, --help, --version) go to claude unchanged.
 #
@@ -216,6 +219,11 @@ function claude {
   done
 
   command claude update || return
+
+  # Only when nothing else was given: a prompt may already be there.
+  if [[ $# -eq 1 && ( "${1}" = -c || "${1}" = --continue ) ]]; then
+    set -- "${1}" "Back"
+  fi
 
   if [ -z "${SANDBOX}" ]; then
     command claude "$@"
